@@ -1600,16 +1600,6 @@ ui-model {
   justify-content: flex-end;
 }
 
-/* ---------- 文件与语音结果 ---------- */
-.chat-audio {
-  width: 100%;
-  max-width: 560px;
-}
-
-.chat-audio-file {
-  max-width: 320px;
-}
-
 /* ---------- 输入区 ---------- */
 .chat-dock {
   display: flex;
@@ -1747,10 +1737,6 @@ ui-model {
 
 .composer-foot .tab {
   gap: var(--space-1);
-}
-
-.composer-audio {
-  padding: var(--space-1) var(--space-2);
 }
 
 /* 图像设置浮层：在触发按钮上方展开 */

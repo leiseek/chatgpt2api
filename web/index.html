@@ -15,8 +15,7 @@
         "dayjs": "https://cdn.jsdelivr.net/npm/dayjs@1.11.23/+esm",
         "chart.js/auto": "https://cdn.jsdelivr.net/npm/chart.js@4.6.1/auto/+esm",
         "marked": "https://cdn.jsdelivr.net/npm/marked@18.2.0/+esm",
-        "dompurify": "https://cdn.jsdelivr.net/npm/dompurify@3.4.18/+esm",
-        "eventsource-parser/stream": "https://cdn.jsdelivr.net/npm/eventsource-parser@4.1.3/stream/+esm"
+        "dompurify": "https://cdn.jsdelivr.net/npm/dompurify@3.4.18/+esm"
       }
     }
   </script>
@@ -282,7 +281,7 @@
           <template x-for="item in list" :key="item.id">
             <div class="chat-item" :aria-current="activeId === item.id ? 'true' : null">
               <button type="button" class="chat-item-title" :title="item.title" @click="select(item.id)">
-                <ui-icon :name="recordIcons[item.type]" class="icon-sm text-subtle"></ui-icon>
+                <ui-icon name="image" class="icon-sm text-subtle"></ui-icon>
                 <span class="truncate" x-text="item.title"></span>
               </button>
               <button type="button" class="btn btn-ghost btn-xs btn-square chat-item-delete tooltip tooltip-left" data-tip="删除" aria-label="删除" :disabled="loading" @click="remove(item)"><ui-icon name="trash-2" class="icon-sm"></ui-icon></button>
@@ -309,13 +308,6 @@
                         </figure>
                       </template>
                     </div>
-                    <template x-for="part in parts(message, 'audio_file')" :key="part.name">
-                      <div class="tile row chat-audio-file">
-                        <ui-icon name="mic" class="icon-sm"></ui-icon>
-                        <span class="truncate" x-text="part.name"></span>
-                        <span class="text-xs text-subtle num" x-text="$bytes(part.size)"></span>
-                      </div>
-                    </template>
                     <div class="bubble" x-show="text(message)" x-text="text(message)"></div>
                     <template x-if="messages[index + 1]?.image_turn">
                       <div class="row row-xs chat-user-meta">
@@ -328,10 +320,6 @@
 
                 <template x-if="message.role === 'assistant'">
                   <div class="vstack vstack-md">
-                    <template x-for="part in parts(message, 'audio')" :key="part.url.length">
-                      <audio controls class="chat-audio" :src="part.url"></audio>
-                    </template>
-
                     <div class="chat-tasks" :class="{ single: parts(message, 'image_task').length === 1 }" x-show="parts(message, 'image_task').length">
                       <template x-for="part in parts(message, 'image_task')" :key="part.task_id">
                         <div class="chat-task">
@@ -380,8 +368,8 @@
 
         <div class="chat-dock" :class="{ 'chat-dock-center': !messages.length }">
           <div class="chat-hero" x-show="!messages.length">
-            <h1 class="chat-hero-title" x-text="{ chat: '今天想聊点什么？', image: '把想法变成画面', voice: '文字与语音互转' }[mode]"></h1>
-            <p class="chat-hero-sub" x-text="{ chat: '提问、联网搜索，或上传图片一起提问', image: '描述想要的画面，也可以加入参考图进行修改', voice: '合成自然语音，或把音频转写成文字' }[mode]"></p>
+            <h1 class="chat-hero-title">把想法变成画面</h1>
+            <p class="chat-hero-sub">描述想要的画面，也可以加入参考图进行修改</p>
           </div>
 
           <div role="alert" class="alert alert-soft alert-error" x-show="error" x-cloak>
@@ -390,7 +378,7 @@
           </div>
 
           <div class="composer">
-            <div class="vstack vstack-xs composer-refs" x-show="mode !== 'voice'">
+            <div class="vstack vstack-xs composer-refs">
               <div class="composer-chips">
                 <label class="composer-add" aria-label="添加参考素材">
                   <ui-icon name="plus"></ui-icon>
@@ -406,94 +394,40 @@
               <span class="text-xs text-muted">参考素材 <span class="num" x-text="images.length"></span> 个</span>
             </div>
 
-            <template x-if="type === 'transcription'">
-              <div class="row row-wrap composer-audio">
-                <label class="btn btn-sm">
-                  <ui-icon name="upload" class="icon-sm"></ui-icon>选择音频
-                  <input type="file" accept="audio/*" hidden @change="pickAudio($event)">
-                </label>
-                <button type="button" class="btn btn-sm" x-show="!recording" :disabled="loading" @click="startRecording()"><ui-icon name="mic" class="icon-sm"></ui-icon>开始录音</button>
-                <button type="button" class="btn btn-sm btn-error btn-soft" x-show="recording" x-cloak @click="stopRecording()"><ui-icon name="circle-stop" class="icon-sm"></ui-icon>停止录音</button>
-                <span class="text-xs text-muted truncate" x-show="audio" x-text="audio && audio.name + ' · ' + $bytes(audio.size)"></span>
-                <span class="tooltip tooltip-right field-help" x-show="!audio" data-tip="支持 mp3、wav、m4a、ogg、flac、webm"><ui-icon name="info" class="icon-sm"></ui-icon></span>
-              </div>
-            </template>
-
-            <textarea class="composer-input" rows="4" aria-label="提示词" :placeholder="placeholder" x-model="input" x-show="type !== 'transcription'" :maxlength="type === 'speech' ? 4000 : null"
+            <textarea class="composer-input" rows="4" aria-label="提示词" :placeholder="placeholder" x-model="input"
                       @keydown.enter="!$event.shiftKey && !$event.isComposing && ($event.preventDefault(), send())"
                       @paste="paste($event)"></textarea>
 
             <div class="row composer-foot">
               <div class="row row-xs row-wrap grow">
-                <div class="tabs tabs-box tabs-sm" role="tablist" aria-label="创作模式">
-                  <template x-for="item in modes" :key="item.value">
-                    <button type="button" role="tab" class="tab" :class="{ 'tab-active': mode === item.value }" :disabled="recording" @click="setMode(item.value)"><ui-icon :name="item.icon" class="icon-sm"></ui-icon><span x-text="item.label"></span></button>
-                  </template>
-                </div>
-
-
-                <template x-if="mode === 'chat'">
-                  <div class="row row-xs row-wrap">
-                    <ui-select variant="ghost" icon="openai" aria-label="模型" x-model="model">
-                      <template x-for="item in models" :key="item"><option :value="item" x-text="item"></option></template>
-                    </ui-select>
-                    <ui-select variant="ghost" aria-label="思考强度" placeholder="默认思考" x-model="effort">
-                      <template x-for="[value, label] in efforts" :key="value"><option :value="value" x-text="label"></option></template>
-                    </ui-select>
-                    <button type="button" class="btn btn-xs" :class="webSearch ? 'btn-primary' : 'btn-ghost'" :aria-pressed="webSearch" :disabled="loading" @click="webSearch = !webSearch"><ui-icon name="globe" class="icon-sm"></ui-icon>联网搜索</button>
-                  </div>
-                </template>
-
-                <template x-if="mode === 'image'">
-                  <div class="row row-xs row-wrap">
-                    <ui-select variant="ghost" icon="openai" aria-label="模型" x-model="model">
-                      <template x-for="item in imageModels" :key="item"><option :value="item" x-text="item"></option></template>
-                    </ui-select>
-                    <div class="chat-pop-wrap" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false">
-                      <button type="button" class="btn btn-ghost btn-xs" :aria-expanded="open" @click="open = !open"><ui-icon name="sliders-horizontal" class="icon-sm"></ui-icon><span x-text="settingsLabel"></span></button>
-                      <div class="chat-pop vstack" x-show="open" x-cloak x-transition.opacity>
-                        <div class="chat-pop-row">
-                          <span class="field-label">数量</span>
-                          <div class="tabs tabs-box tabs-sm" role="tablist">
-                            <template x-for="count in 8" :key="count">
-                              <button type="button" role="tab" class="tab" :class="{ 'tab-active': settings.count === count }" x-text="count" @click="settings.count = count"></button>
-                            </template>
-                          </div>
-                        </div>
-                        <div class="vstack vstack-sm">
-                          <span class="field-label">宽高比</span>
-                          <div class="chat-options">
-                            <template x-for="item in ratios" :key="item[0]">
-                              <button type="button" class="btn btn-ghost chat-ratio" :class="{ 'chat-ratio-active': settings.ratio === item[0] }" @click="setRatio(item[0])">
-                                <span class="chat-ratio-box">
-                                  <ui-icon name="image" class="icon-sm" x-show="item[0] === 'auto'"></ui-icon>
-                                  <span class="chat-ratio-shape" x-show="item[0] !== 'auto'" :style="{ aspectRatio: item[1] + '/' + item[2], [item[1] >= item[2] ? 'width' : 'height']: '100%' }"></span>
-                                </span>
-                                <span x-text="item[0]"></span>
-                              </button>
-                            </template>
-                          </div>
-                        </div>
+                <div class="chat-pop-wrap" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false">
+                  <button type="button" class="btn btn-ghost btn-xs" :aria-expanded="open" @click="open = !open"><ui-icon name="sliders-horizontal" class="icon-sm"></ui-icon><span x-text="settingsLabel"></span></button>
+                  <div class="chat-pop vstack" x-show="open" x-cloak x-transition.opacity>
+                    <div class="chat-pop-row">
+                      <span class="field-label">数量</span>
+                      <div class="tabs tabs-box tabs-sm" role="tablist">
+                        <template x-for="count in 8" :key="count">
+                          <button type="button" role="tab" class="tab" :class="{ 'tab-active': settings.count === count }" x-text="count" @click="settings.count = count"></button>
+                        </template>
                       </div>
                     </div>
-                    <span class="row row-xs text-xs text-muted tooltip" data-tip="可用账号的剩余生图额度" x-show="$store.app.admin"><ui-icon name="coins" class="icon-sm"></ui-icon>剩余 <span class="num" x-text="quota === null ? '—' : $num(quota)"></span></span>
-                  </div>
-                </template>
-
-                <template x-if="mode === 'voice'">
-                  <div class="row row-xs row-wrap">
-                    <div class="tabs tabs-box tabs-sm" role="tablist" aria-label="语音类型">
-                      <button type="button" role="tab" class="tab" :class="{ 'tab-active': type === 'speech' }" :disabled="recording" @click="setType('speech')">合成</button>
-                      <button type="button" role="tab" class="tab" :class="{ 'tab-active': type === 'transcription' }" :disabled="recording" @click="setType('transcription')">转写</button>
+                    <div class="vstack vstack-sm">
+                      <span class="field-label">宽高比</span>
+                      <div class="chat-options">
+                        <template x-for="item in ratios" :key="item[0]">
+                          <button type="button" class="btn btn-ghost chat-ratio" :class="{ 'chat-ratio-active': settings.ratio === item[0] }" @click="setRatio(item[0])">
+                            <span class="chat-ratio-box">
+                              <ui-icon name="image" class="icon-sm" x-show="item[0] === 'auto'"></ui-icon>
+                              <span class="chat-ratio-shape" x-show="item[0] !== 'auto'" :style="{ aspectRatio: item[1] + '/' + item[2], [item[1] >= item[2] ? 'width' : 'height']: '100%' }"></span>
+                            </span>
+                            <span x-text="item[0]"></span>
+                          </button>
+                        </template>
+                      </div>
                     </div>
-                    <ui-select variant="ghost" aria-label="音色" x-model="voice" x-show="type === 'speech'">
-                      <template x-for="[value, label] in voices" :key="value"><option :value="value" x-text="label"></option></template>
-                    </ui-select>
-                    <ui-select variant="ghost" aria-label="格式" x-model="format" x-show="type === 'speech'">
-                      <template x-for="[value, label] in formats" :key="value"><option :value="value" x-text="label"></option></template>
-                    </ui-select>
                   </div>
-                </template>
+                </div>
+                <span class="row row-xs text-xs text-muted tooltip" data-tip="可用账号的剩余生图额度" x-show="$store.app.admin"><ui-icon name="coins" class="icon-sm"></ui-icon>剩余 <span class="num" x-text="quota === null ? '—' : $num(quota)"></span></span>
               </div>
               <button type="button" class="btn btn-primary btn-sm btn-circle" aria-label="提交" :disabled="!canSend" @click="send()">
                 <span class="loading loading-spinner loading-xs" x-show="loading"></span>

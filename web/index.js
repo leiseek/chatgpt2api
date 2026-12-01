@@ -1,6 +1,5 @@
 import Alpine from "alpinejs";
 import dayjs from "dayjs";
-import { EventSourceParserStream } from "eventsource-parser/stream";
 
 /* ---------- 请求与登录态 ---------- */
 const SESSION_KEY = "chatgpt2api_session";
@@ -42,21 +41,8 @@ async function api(path, options) {
   return (await send(path, options)).json();
 }
 
-/** 获取二进制响应，用于音频与压缩包下载。 */
+/** 获取二进制响应，用于压缩包下载。 */
 api.blob = async (path, options) => (await send(path, options)).blob();
-
-/** 以 SSE 方式读取流式响应，逐条回调解析后的事件。 */
-api.stream = async (path, body, onEvent) => {
-  const response = await send(path, { method: "POST", body });
-  const reader = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream()).getReader();
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done || value.data === "[DONE]") return;
-    const event = JSON.parse(value.data);
-    if (event.error) throw new Error(errorText(event.error));
-    onEvent(event);
-  }
-};
 
 /* ---------- 通用函数与组件 ---------- */
 /* ---------- 格式化 ---------- */
@@ -540,50 +526,16 @@ const userContent = (text, images) => images.length ? [...(text ? [{ type: "text
 const sizeOf = (settings) => settings.ratio === "auto" ? "auto" : ratios.find(([value]) => value === settings.ratio).slice(1, 3).join("x");
 const fromUrl = async (url, name) => ({ id: uid(), name, url, file: await urlToFile(url, name) });
 
-/** 创作模式：每个模式对应的记录类型，第一个为默认类型。 */
-const creationModes = [
-  { value: "chat", label: "聊天", icon: "message-circle", types: ["chat"] },
-  { value: "image", label: "生图", icon: "image", types: ["image"] },
-  { value: "voice", label: "语音", icon: "audio-lines", types: ["speech", "transcription"] },
-];
-const recordIcons = { chat: "message-circle", image: "image", speech: "audio-lines", transcription: "mic" };
-
 Alpine.data("chat", () => {
   const retrying = new Set();
-  let followed, recorder;
+  let followed;
 
   return {
-    modes: creationModes,
-    recordIcons,
-    efforts: [["", "默认思考"], ["low", "低思考"], ["medium", "中思考"], ["high", "高思考"], ["xhigh", "超高思考"]],
-    voices: [
-      ["juniper", "Juniper · 开朗轻快"],
-      ["maple", "Maple · 欢快直率"],
-      ["cove", "Cove · 沉稳直接"],
-      ["breeze", "Breeze · 生动真诚"],
-      ["orbit", "Spruce · 平静笃定"],
-      ["glimmer", "Sol · 机敏松弛"],
-      ["ember", "Ember · 自信乐观"],
-      ["fathom", "Arbor · 随和百搭"],
-      ["vale", "Vale · 明亮好奇"],
-    ],
-    formats: [["mp3", "MP3"], ["opus", "Opus"], ["aac", "AAC"], ["flac", "FLAC"], ["wav", "WAV"]],
     ratios,
     progressLabels,
-    mode: "chat",
-    type: "chat",
     list: [],
     loaded: {},
     activeId: null,
-    models: ["auto"],
-    model: "auto",
-    imageModels: [],
-    effort: "",
-    webSearch: false,
-    voice: "cove",
-    format: "mp3",
-    audio: null,
-    recording: false,
     quota: null,
     settings: { ratio: "1:1", count: 1 },
     input: "",
@@ -595,18 +547,12 @@ Alpine.data("chat", () => {
     polling: new Set(),
 
     init() {
-      api("/v1/models").then((result) => {
-        const ids = [...new Set(result.data.map((item) => item.id))];
-        this.models = [...new Set(["auto", ...result.data.filter((item) => item.type !== "image").map((item) => item.id)])];
-        this.imageModels = result.data.filter((item) => item.type === "image").map((item) => item.id);
-      }).catch((error) => this.error = error.message);
-      api("/api/conversations").then((result) => this.list = result).catch((error) => this.error = error.message);
+      api("/api/conversations?type=image").then((result) => this.list = result).catch((error) => this.error = error.message);
       this.loadQuota();
     },
 
     destroy() {
       this.gone = true;
-      recorder?.stream.getTracks().forEach((track) => track.stop());
     },
 
     async loadQuota() {
@@ -631,31 +577,15 @@ Alpine.data("chat", () => {
     },
 
     get canSend() {
-      if (this.loading) return false;
-      if (this.mode === "chat") return this.input || this.images.length;
-      if (this.type === "transcription") return Boolean(this.audio);
-      return this.input;
+      return !this.loading && !!this.input.trim();
     },
 
     get placeholder() {
-      return { chat: this.webSearch ? "搜索网络并提问" : "输入问题", image: this.images.length ? "描述如何修改参考图" : "描述想要生成的画面", speech: "输入要合成的文本" }[this.type];
+      return this.images.length ? "描述如何修改参考图" : "描述想要生成的画面";
     },
 
     get settingsLabel() {
       return `${this.settings.ratio} · ${this.settings.count} 张`;
-    },
-
-    setMode(mode) {
-      this.mode = mode;
-      this.setType(creationModes.find((item) => item.value === mode).types[0]);
-    },
-
-    setType(type) {
-      this.type = type;
-      this.model = type === "image" ? this.imageModels[0] : "auto";
-      this.webSearch = false;
-      this.error = "";
-      if (this.mode === "voice") this.images = [];
     },
 
     async select(id) {
@@ -688,9 +618,9 @@ Alpine.data("chat", () => {
     },
 
     async clearAll() {
-      if (!await confirmDialog({ title: "清空记录", text: "删除全部创作记录，此操作无法撤销。", ok: "全部删除" })) return;
+      if (!await confirmDialog({ title: "清空记录", text: "删除全部生图记录，此操作无法撤销。", ok: "全部删除" })) return;
       try {
-        await api("/api/conversations", { method: "DELETE" });
+        await api("/api/conversations?type=image", { method: "DELETE" });
         this.list = [];
         this.activeId = null;
         this.sideOpen = false;
@@ -705,19 +635,19 @@ Alpine.data("chat", () => {
       await api(`/api/conversations/${id}`, { method: "PATCH", body: changes });
     },
 
-    /** 有当前记录就一直追加一轮，只有用户点「新建」后（无当前记录）的第一次提交才创建记录；turn 只含本轮用户消息，不带上下文。 */
-    async begin(type, model, title, content, extra) {
-      const turn = [{ role: "user", content }];
+    async beginImageRecord(prompt, refs, extra) {
+      const message = { role: "user", content: userContent(prompt, refs) };
       if (this.active) {
-        const messages = [...this.active.messages, ...turn];
-        await this.save(this.activeId, { messages });
-        return { id: this.activeId, messages, turn };
+        const id = this.activeId;
+        const messages = [...this.active.messages, message];
+        await this.save(id, { messages });
+        return { id, messages };
       }
-      const created = await api("/api/conversations", { method: "POST", body: { title: title.slice(0, 30), type, model, messages: turn, extra } });
+      const created = await api("/api/conversations", { method: "POST", body: { title: prompt.slice(0, 30), type: "image", model: "", messages: [message], extra } });
       this.loaded[created.id] = created;
-      this.list.unshift({ id: created.id, title: created.title, type });
+      this.list.unshift({ id: created.id, title: created.title });
       this.activeId = created.id;
-      return { id: created.id, messages: turn, turn };
+      return { id: created.id, messages: [message] };
     },
 
     async addImages(files) {
@@ -735,141 +665,45 @@ Alpine.data("chat", () => {
     },
 
     paste(event) {
-      if (this.mode === "voice" || !event.clipboardData.files.length) return;
+      if (!event.clipboardData.files.length) return;
       event.preventDefault();
       this.addImages(event.clipboardData.files);
     },
 
     send() {
       if (!this.canSend) return;
-      if (this.mode === "image") return this.runImageTurn(this.input, this.model, this.settings, this.images);
-      if (this.type === "speech") return this.sendSpeech();
-      if (this.type === "transcription") return this.sendTranscription();
-      return this.sendChat();
+      return this.runImageTurn(this.input.trim(), { ...this.settings }, [...this.images]);
     },
 
-    async sendChat() {
-      const extra = { web_search: this.webSearch, reasoning_effort: this.effort };
-      const body = { model: this.model, stream: true, ...(this.effort && { reasoning: { effort: this.effort } }), ...(this.webSearch && { tools: [{ type: "web_search" }] }) };
-      this.loading = true;
-      this.error = "";
-      let id, base, turn, output = "";
-      try {
-        ({ id, messages: base, turn } = await this.begin("chat", this.model, this.input || "图片提问", userContent(this.input, this.images), extra));
-        this.input = "";
-        this.images = [];
-        await api.stream("/v1/responses", { ...body, input: turn }, (event) => {
-          if (event.type !== "response.output_text.delta") return;
-          output += event.delta;
-          this.loaded[id].messages = [...base, { role: "assistant", content: output }];
-        });
-        await this.save(id, { messages: [...base, { role: "assistant", content: output }] });
-      } catch (error) {
-        this.error = error.message;
-        if (id && !output) await this.save(id, { messages: [...base, { role: "assistant", content: error.message }] });
-      } finally {
-        this.loading = false;
-      }
-    },
-
-    async sendSpeech() {
-      const { input, voice, format } = this;
-      this.loading = true;
-      this.error = "";
-      let id, base;
-      try {
-        ({ id, messages: base } = await this.begin("speech", voice, input, input, { voice, format }));
-        this.input = "";
-        const blob = await api.blob("/v1/audio/speech", { method: "POST", body: { input, voice, response_format: format } });
-        await this.save(id, { messages: [...base, { role: "assistant", content: [{ type: "audio", url: await readDataUrl(blob), format }] }] });
-      } catch (error) {
-        this.error = error.message;
-        if (id) await this.save(id, { messages: [...base, { role: "assistant", content: `合成失败：${error.message}` }] });
-      } finally {
-        this.loading = false;
-      }
-    },
-
-    async sendTranscription() {
-      const file = this.audio;
-      const form = new FormData();
-      form.append("file", file);
-      form.append("model", "gpt-transcribe");
-      this.loading = true;
-      this.error = "";
-      let id, base;
-      try {
-        ({ id, messages: base } = await this.begin("transcription", "gpt-transcribe", file.name, [{ type: "audio_file", name: file.name, size: file.size }], {}));
-        this.audio = null;
-        const { text } = await api("/v1/audio/transcriptions", { method: "POST", body: form });
-        await this.save(id, { messages: [...base, { role: "assistant", content: text }] });
-      } catch (error) {
-        this.error = error.message;
-        if (id) await this.save(id, { messages: [...base, { role: "assistant", content: `转写失败：${error.message}` }] });
-      } finally {
-        this.loading = false;
-      }
-    },
-
-    pickAudio(event) {
-      this.audio = event.target.files[0];
-      this.error = "";
-      event.target.value = "";
-    },
-
-    async startRecording() {
-      this.error = "";
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const chunks = [];
-        recorder = new MediaRecorder(stream);
-        recorder.ondataavailable = (event) => chunks.push(event.data);
-        recorder.onstop = () => {
-          stream.getTracks().forEach((track) => track.stop());
-          const blob = new Blob(chunks, { type: recorder.mimeType });
-          this.audio = new File([blob], `录音-${dayjs().format("MMDD-HHmmss")}.webm`, { type: blob.type });
-          this.recording = false;
-        };
-        recorder.start();
-        this.recording = true;
-      } catch (error) {
-        this.error = error.message;
-      }
-    },
-
-    stopRecording() {
-      recorder.stop();
-    },
-
-    async submitImage(prompt, model, settings, refs, historyId, turnId) {
-      if (!refs.length) return api("/api/tasks/image-generation", { method: "POST", body: { prompt, history_id: historyId, turn_id: turnId, model, size: sizeOf(settings), n: 1 } });
+    async submitImage(prompt, settings, refs, historyId, turnId) {
+      if (!refs.length) return api("/api/tasks/image-generation", { method: "POST", body: { prompt, history_id: historyId, turn_id: turnId, size: sizeOf(settings), n: 1 } });
       const form = new FormData();
       refs.forEach((image) => form.append("image", image.file));
       form.append("prompt", prompt);
       if (historyId) form.append("history_id", historyId);
       if (turnId) form.append("turn_id", turnId);
-      form.append("model", model);
       form.append("size", sizeOf(settings));
       form.append("n", 1);
       return api("/api/tasks/image-edit", { method: "POST", body: form });
     },
 
-    async runImageTurn(prompt, model, settings, refs) {
-      const turn = { prompt, model, settings: { ...settings }, references: refs.map(({ id, name, url }) => ({ id, name, url })) };
+    async runImageTurn(prompt, settings, refs) {
+      const turn = { prompt, settings, references: refs.map(({ id, name, url }) => ({ id, name, url })) };
       const extra = { image_settings: turn.settings };
       this.loading = true;
       this.error = "";
       let id, base, parts = [];
       const assistant = (content) => ({ role: "assistant", content, image_turn: turn });
       try {
-        ({ id, messages: base } = await this.begin("image", model, prompt, userContent(prompt, refs), extra));
+        ({ id, messages: base } = await this.beginImageRecord(prompt, refs, extra));
         this.input = "";
         this.images = [];
-        const first = await this.submitImage(prompt, model, settings, refs);
-        const tasks = [first, ...await Promise.all(Array.from({ length: settings.count - 1 }, () => this.submitImage(prompt, model, settings, refs, first.history_id || first.id, first.turn_id || first.id)))];
+        const first = await this.submitImage(prompt, settings, refs);
+        turn.model = first.model;
+        const tasks = [first, ...await Promise.all(Array.from({ length: settings.count - 1 }, () => this.submitImage(prompt, settings, refs, first.history_id || first.id, first.turn_id || first.id)))];
         const ids = tasks.map((task) => String(task.id));
         parts = tasks.map((task, index) => imagePart(task, index + 1, tasks.length, settings.ratio));
-        await this.save(id, { messages: [...base, assistant(parts)], extra: { ...extra, image_task_ids: ids } });
+        await this.save(id, { model: first.model, messages: [...base, assistant(parts)], extra: { ...extra, image_task_ids: ids } });
         await this.poll(id);
       } catch (error) {
         this.error = error.message;
@@ -911,7 +745,7 @@ Alpine.data("chat", () => {
       try {
         const previous = (await api(`/api/tasks?ids=${failed.task_id}`)).items[0];
         const refs = await Promise.all(turn.references.map((ref) => fromUrl(ref.url, ref.name)));
-        let part = imagePart(await this.submitImage(turn.prompt, turn.model, turn.settings, refs, previous.history_id || previous.id, previous.turn_id || previous.id), failed.index, failed.total, failed.ratio);
+        let part = imagePart(await this.submitImage(turn.prompt, turn.settings, refs, previous.history_id || previous.id, previous.turn_id || previous.id), failed.index, failed.total, failed.ratio);
         await replace(failed.task_id, part);
         while (running(part)) {
           await sleep(2000);
@@ -931,10 +765,8 @@ Alpine.data("chat", () => {
     /** 把图片记录的提示词、参考图和设置放回输入框。 */
     async reuseTurn(turn) {
       try {
-        this.setMode("image");
         this.images = await Promise.all(turn.references.map((ref) => fromUrl(ref.url, ref.name)));
         this.input = turn.prompt;
-        this.model = turn.model;
         this.settings = { ...turn.settings };
       } catch (error) {
         this.error = error.message;
@@ -943,12 +775,8 @@ Alpine.data("chat", () => {
 
     async addToEdit(url, name, turn) {
       try {
-        if (this.mode === "voice" || turn) this.setMode("image");
         this.images.push(await fromUrl(url, name));
-        if (turn) {
-          this.model = turn.model;
-          this.settings = { ...turn.settings };
-        }
+        if (turn) this.settings = { ...turn.settings };
       } catch (error) {
         this.error = error.message;
       }
@@ -968,7 +796,7 @@ Alpine.data("chat", () => {
 
     turnMeta(turn) {
       const { ratio, count } = turn.settings;
-      return `${turn.model} · ${ratio} · ${count} 张`;
+      return [turn.model, ratio, `${count} 张`].filter(Boolean).join(" · ");
     },
 
     taskMeta(part) {

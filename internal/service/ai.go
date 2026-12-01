@@ -27,6 +27,8 @@ import (
 	"github.com/disintegration/imaging"
 )
 
+const defaultTextModel = "gpt-6-instant"
+
 type AIService struct {
 	accounts *AccountService
 	catalog  *CatalogService
@@ -82,18 +84,19 @@ func NewAIService(accounts *AccountService, catalog *CatalogService, images *Ima
 }
 
 func (s *AIService) Text(ctx context.Context, modelName string, messages []map[string]any, effort string, search bool, delta func(string) error, callLog *CallLog) (string, error) {
-	if modelName == "" {
-		modelName = s.config.DefaultModel
-	}
-	callLog.Update(map[string]any{"model": modelName})
 	backendModel := modelName
-	if search {
+	switch {
+	case search:
 		backendModel = s.config.DefaultModel
+	case modelName == "" || modelName == "auto":
+		backendModel = defaultTextModel
 	}
+	callLog.Update(map[string]any{"model": backendModel})
 	output := strings.Builder{}
 	var err error
 	accountTypes := map[string]bool(nil)
-	if backendModel != "auto" {
+	// 默认文本模型沿用 auto 的账号调度，避免依赖号池目录是否列出 Instant。
+	if backendModel != "auto" && backendModel != defaultTextModel {
 		accountTypes, err = s.catalog.AccountTypesForModel(ctx, backendModel)
 		if err != nil {
 			return "", err
